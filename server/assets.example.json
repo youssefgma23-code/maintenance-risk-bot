@@ -1,0 +1,9 @@
+{
+  "niche": "manufacturing",
+  "assets": [
+    { "id": "AC-1", "name": "AC-1 Screw compressor", "type": "compressor", "hours": 38500, "hpd": 20, "lastPM": "2026-10-01", "pmInterval": 90, "failures12m": 1, "redundant": false },
+    { "id": "CV-3", "name": "CV-3 Packing conveyor", "type": "conveyor", "hours": 27000, "hpd": 16, "lastPM": "2026-10-20", "pmInterval": 60, "failures12m": 0, "redundant": false },
+    { "id": "M-12", "name": "M-12 Mixer motor", "type": "motor", "hours": 52000, "hpd": 16, "lastPM": "2026-07-10", "pmInterval": 180, "failures12m": 0, "redundant": false },
+    { "id": "TX-MAIN", "name": "TX-MAIN Transformer", "type": "transformer", "hours": 120000, "hpd": 24, "lastPM": "2026-05-20", "pmInterval": 365, "failures12m": 0, "redundant": false }
+  ]
+}

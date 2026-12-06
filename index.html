@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maintenance Risk Bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineer's condition-monitoring datasheet
+   IDEA a plant reliability report: risk matrix, register, work calendar
+   PICTURE the live 5x5 risk matrix with every asset plotted on it
+   COLOUR white, ink, cobalt strip, pale cobalt zones; tier colours green/amber/orange/red
+   TYPE Space Grotesk 600 + Inter
+   LAYOUT strip; matrix left + figures/alerts right; register; form + detail; calendar; method */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0a0d18);--ink:light-dark(#0b0f1a,#e8ecf8);--mut:light-dark(#4a5368,#9aa3ba);--line:light-dark(#d7dcea,#262c42);--zone:light-dark(#eef2ff,#121831);--co:#1240e0;--lo:#2e9e6a;--me:#d99a00;--hi:#ef6a1a;--cr:#d7263d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0}
+h2{font-size:24px;margin-bottom:14px}h3{font-size:18px;margin-bottom:10px}
+.band{padding:clamp(24px,3.5vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:500}
+button:hover{border-color:var(--co)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid color-mix(in srgb,var(--co) 50%,transparent);outline-offset:1px}
+button.pri{background:var(--co);color:#fff;border-color:var(--co)}
+select,input{min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:100%}
+.mut{color:var(--mut)}.small{font-size:13px}.nw{white-space:nowrap}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;color:#fff;white-space:nowrap}
+.Low{background:var(--lo)}.Medium{background:var(--me);color:#1a1300}.High{background:var(--hi)}.Critical{background:var(--cr)}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.strip{background:var(--co);color:#fff}
+.strip .wrap{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:end;justify-content:space-between}
+.strip h1{font-size:clamp(30px,4vw,44px)}
+.strip p{margin:6px 0 0;max-width:60ch;color:#dfe6ff}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.ctl label{display:grid;gap:4px;font-size:13px;color:#dfe6ff}
+.ctl select{min-width:230px;background:#fff;color:#0b0f1a;border-color:#fff}
+.strip button{background:transparent;color:#fff;border-color:#9fb2ff}
+</style>
+<header class="band strip">
+  <div class="wrap">
+    <div>
+      <h1>Maintenance Risk Bot</h1>
+      <p>Enter your equipment data. The bot scores the chance of failure in the next 90 days, ranks risk for your type of facility, schedules maintenance and raises alerts.</p>
+    </div>
+    <div class="ctl">
+      <label for="niche">Facility type<select id="niche"></select></label>
+      <button id="sample" type="button">Load sample data</button>
+      <button id="clear" type="button">Clear all</button>
+    </div>
+  </div>
+</header>
+
+<style>
+.top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+.mx{display:grid;grid-template-columns:28px repeat(5,minmax(0,1fr));grid-template-rows:repeat(5,minmax(64px,1fr)) 28px;gap:4px}
+.cell{border-radius:6px;padding:4px;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;position:relative}
+.cell .sc{position:absolute;right:6px;bottom:2px;font-size:13px;opacity:.55;font-weight:600}
+.dot{width:28px;height:28px;min-height:28px;padding:0;border-radius:50%;background:var(--bg);color:var(--ink);border:2px solid var(--ink);font-size:13px;font-weight:700;display:grid;place-items:center}
+.dot.sel{background:var(--ink);color:var(--bg)}
+.ax{font-size:13px;color:var(--mut);display:grid;place-items:center;text-align:center}
+.axl{writing-mode:vertical-rl;transform:rotate(180deg)}
+.axcap{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin:6px 0 0 32px}
+.kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:18px}
+.kpi{background:var(--bg);padding:12px 14px}.kpi b{display:block;font:600 clamp(26px,3vw,34px)/1.1 "Space Grotesk",sans-serif}
+.alert{border-left:4px solid var(--hi);background:var(--zone);padding:10px 12px;border-radius:0 6px 6px 0;margin-bottom:8px;font-size:15px}
+.alert.Critical{border-color:var(--cr)}.alert.Medium{border-color:var(--me)}
+.alert strong{display:block}
+.aset{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:12px;align-items:end}
+.aset label{font-size:13px;color:var(--mut);display:grid;gap:4px}
+#copyMsg{min-height:20px}
+@media(max-width:820px){.top{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band">
+  <div class="wrap top">
+    <div>
+      <h2 id="headline">Risk matrix</h2>
+      <div class="mx" id="mx" aria-label="Risk matrix: likelihood by consequence"></div>
+      <div class="axcap"><span>Consequence of failure →</span><span>score = likelihood × consequence</span></div>
+    </div>
+    <div>
+      <div class="kpis" id="kpis"></div>
+      <h3>Alerts</h3>
+      <div id="alerts"></div>
+      <div class="aset">
+        <label for="minTier">Alert me from<select id="minTier"><option>Medium</option><option selected>High</option><option>Critical</option></select></label>
+        <button id="copyDigest" type="button" class="pri">Copy alert email</button>
+      </div>
+      <label class="small mut" for="email" style="display:grid;gap:4px;margin-top:10px">Send alerts to (email)<input id="email" type="email" placeholder="maintenance@yourcompany.com"></label>
+      <div id="copyMsg" class="small mut"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.live{background:#0b1230;color:#e8ecf8;--ink:#e8ecf8;--mut:#a3adc9;--line:#26305a;--bg:#0b1230;--zone:#121b44}
+.lhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px;margin-bottom:16px}
+.lhead p{margin:4px 0 0;color:var(--mut);max-width:62ch}
+.lctl{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.lctl label{display:grid;gap:4px;font-size:13px;color:var(--mut)}
+.clock{font:600 20px/1.1 "Space Grotesk",sans-serif;white-space:nowrap}
+.clock small{display:block;font:400 13px Inter,sans-serif;color:var(--mut)}
+.rec{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mut);margin-right:6px;vertical-align:middle}
+.rec.on{background:#ff4d5e;animation:blink 1.2s infinite}@keyframes blink{50%{opacity:.25}}
+.lgrid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(20px,3vw,36px)}
+.live .fig{min-height:210px;margin:4px 0 14px}
+.live h3 span{font:400 13px Inter,sans-serif;color:var(--mut)}
+.sens td{padding:8px 6px}.sens select{min-height:36px;padding:4px 6px;font-size:14px;min-width:9.5em}
+.sens tr.sel td{background:var(--zone)}
+.log{max-height:300px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.log div{padding:8px 12px;border-bottom:1px solid var(--line);font-size:14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+.log time{color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.live textarea{min-height:90px}
+@media(max-width:900px){.lgrid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band live" id="live">
+  <div class="wrap">
+    <div class="lhead">
+      <div>
+        <h2 style="margin:0">Live condition monitoring</h2>
+        <p>Sensors stream vibration and temperature every hour. The bot smooths each signal (EWMA control chart), flags anomalies against each machine's own baseline, projects the trend to the next ISO limit, and updates the risk score and alerts as it goes.</p>
+      </div>
+      <div class="lctl">
+        <div class="clock" id="clock"></div>
+        <button type="button" class="pri" id="lrun">Start live feed</button>
+        <label for="lspeed">Speed<select id="lspeed" style="width:auto"><option value="1">1 hour / sec</option><option value="6">6 hours / sec</option><option value="24">1 day / sec</option></select></label>
+        <button type="button" id="lreset">Reset</button>
+      </div>
+    </div>
+    <p class="small mut" style="margin:-6px 0 14px">Demo: readings come from a simulated sensor feed, and its clock runs ahead of real time. Choose a fault scenario per asset to watch the bot catch it.</p>
+    <div class="lgrid">
+      <div>
+        <h3 id="lname">Sensor trend</h3>
+        <div class="small mut" id="lsum"></div>
+        <div class="fig"><svg id="chV" role="img" aria-label="Vibration readings with ISO 20816-3 zones"></svg></div>
+        <div class="fig"><svg id="chT" role="img" aria-label="Temperature rise readings with thermal bands"></svg></div>
+        <p class="small mut" style="margin:0"><span style="color:var(--mut)">●</span> raw reading &nbsp; <span style="color:#7ea0ff">━</span> smoothed (EWMA) &nbsp; <span style="color:#ff4d5e">◯</span> anomaly &nbsp; <span>┅</span> control limit</p>
+      </div>
+      <div>
+        <h3>Sensors <span>· tap a row to chart it</span></h3>
+        <div class="scroll"><table class="sens"><thead><tr><th>Asset</th><th>Scenario</th><th class="n">Vib.</th><th class="n">ΔT</th><th>Outlook</th></tr></thead><tbody id="sensBody"></tbody></table></div>
+        <h3 style="margin-top:18px">Live alert log</h3>
+        <div class="log" id="llog"></div>
+        <details style="margin-top:14px">
+          <summary style="cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center">Feed your own sensor readings</summary>
+          <p class="small mut">One row per hourly reading: <code>asset name, vibration mm/s, temperature rise °C</code>. Leave vibration empty for non-rotating equipment.</p>
+          <textarea id="csvIn" placeholder="CH-01 Main chiller, 3.6, 2.5&#10;CH-01 Main chiller, 3.7, 2.8"></textarea>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><button type="button" id="csvGo">Add readings</button><span class="small mut" id="csvMsg"></span></div>
+        </details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mut);font-weight:500;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:10px 6px;vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.sel td{background:var(--zone)}
+tbody tr{cursor:pointer}
+.rowbtn{min-height:36px;padding:0 10px;font-size:14px}
+.empty{padding:24px;border:1px dashed var(--line);border-radius:8px;text-align:center;color:var(--mut)}
+@media(max-width:700px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);text-align:left}}
+</style>
+<section class="band" style="background:var(--zone)">
+  <div class="wrap">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:10px">
+      <h2>Asset register</h2>
+      <button id="addNew" type="button" class="pri">+ Add asset</button>
+    </div>
+    <div id="register"></div>
+  </div>
+</section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,3vw,40px)}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+form label{display:grid;gap:4px;font-size:14px;font-weight:500}
+form .full{grid-column:1/-1}
+form .hint{font-weight:400;font-size:13px;color:var(--mut)}
+.chk{display:flex!important;align-items:center;gap:10px}.chk input{width:22px;min-height:22px}
+.err{color:var(--cr);font-size:14px;grid-column:1/-1;min-height:0}
+.fig{position:relative;min-height:240px;margin:8px 0}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.drv{list-style:none;padding:0;margin:0 0 12px}.drv li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:15px}
+.big{font:600 clamp(36px,5vw,52px)/1 "Space Grotesk",sans-serif}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){form{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band">
+  <div class="wrap two">
+    <div>
+      <h2 id="formTitle">Add asset</h2>
+      <form id="f" novalidate>
+        <label class="full">Asset name / tag<input id="f_name" required placeholder="e.g. CH-01 Main chiller"></label>
+        <label class="full">Equipment type<select id="f_type"></select></label>
+        <label>Operating hours<span class="hint">since install or last overhaul</span><input id="f_hours" type="number" min="0" step="100" required></label>
+        <label>Hours running per day<span class="hint">24 for standby / always-on</span><input id="f_hpd" type="number" min="0" max="24" step="1"></label>
+        <label>Last preventive maintenance<input id="f_lastPM" type="date" required></label>
+        <label>PM interval (days)<input id="f_pm" type="number" min="1" step="1"></label>
+        <label>Failures in last 12 months<input id="f_fail" type="number" min="0" step="1" value="0"></label>
+        <label id="vibWrap">Vibration (mm/s RMS)<span class="hint">optional · ISO 20816-3</span><input id="f_vib" type="number" min="0" step="0.1"></label>
+        <label>Temperature above normal (°C)<span class="hint">optional · thermal scan ΔT</span><input id="f_temp" type="number" min="0" step="0.5"></label>
+        <label class="chk full"><input id="f_red" type="checkbox"> Backup unit available (N+1 redundancy)</label>
+        <div class="err" id="f_err"></div>
+        <div class="full" style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="pri" type="submit" id="f_save">Calculate &amp; save</button>
+          <button type="button" id="f_cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
+    <div id="detail"></div>
+  </div>
+</section>
+
+<style>
+.cal{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:20px 32px}
+.mon h3{border-bottom:2px solid var(--ink);padding-bottom:6px}
+.ev{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.ev .d{font:600 22px/1 "Space Grotesk",sans-serif}.ev .d small{display:block;font:400 13px Inter,sans-serif;color:var(--mut)}
+.ev p{margin:2px 0 0;font-size:14px;color:var(--mut)}
+</style>
+<section class="band" style="background:var(--zone)">
+  <div class="wrap">
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:10px;margin-bottom:10px">
+      <h2 style="margin:0">Maintenance schedule</h2>
+      <label class="small mut" for="hz" style="display:grid;gap:4px">Show next<select id="hz" style="width:auto"><option value="90">90 days</option><option value="180">6 months</option><option value="365">12 months</option></select></label>
+    </div>
+    <div id="cal" class="cal"></div>
+  </div>
+</section>
+
+<style>
+.meth{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:20px 32px;font-size:15px}
+.meth p{margin:0 0 10px}.meth code{background:var(--zone);padding:1px 5px;border-radius:4px;font-size:14px;overflow-wrap:anywhere}
+textarea{width:100%;min-height:110px;font:14px/1.4 ui-monospace,monospace;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+footer{border-top:1px solid var(--line)}
+</style>
+<section class="band">
+  <div class="wrap">
+    <h2>How the risk is calculated</h2>
+    <div class="meth">
+      <div>
+        <h3>1 · Probability of failure</h3>
+        <p>Each equipment type follows a <b>Weibull</b> life model. The bot computes the chance of failure in the next 90 days, given the asset has survived to its current age: <code>P = 1 − exp(−M·[(t+Δt)/η]^β + M·(t/η)^β)</code>.</p>
+        <p>β &gt; 1 means wear-out: risk rises with age. Δt is 90 days × hours run per day.</p>
+      </div>
+      <div>
+        <h3>2 · Condition adjusts the hazard</h3>
+        <p>Using a <b>proportional hazards</b> model, readings multiply the hazard M: vibration by ISO 20816-3 zone (A ×1, B ×1.3, C ×2.5, D ×6), thermal ΔT by NETA bands (×1, ×1.8, ×4), failures in the last 12 months (×1.5 / ×2.5) and overdue PM (up to ×3).</p>
+      </div>
+      <div>
+        <h3>3 · Risk for your facility</h3>
+        <p>Probability maps to likelihood 1–5 (&lt;2%, &lt;5%, &lt;15%, &lt;35%, ≥35%). Consequence 1–5 comes from the facility profile and drops by one if a backup unit exists. Score = L × C on a 5×5 matrix (ISO 31000 style): ≥20 Critical (act in 2 days), ≥10 High (7 days), ≥5 Medium (30 days), else routine PM.</p>
+      </div>
+      <div>
+        <h3>Limits</h3>
+        <p class="mut">The Weibull parameters and multipliers are indicative defaults for a demonstration, not certified data. Calibrate them with manufacturer MTBF, IEEE 493 or OREDA data and your own failure history. Scores support maintenance decisions; they do not guarantee outcomes.</p>
+      </div>
+    </div>
+    <details style="margin-top:20px">
+      <summary style="cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center">Export / import data</summary>
+      <p class="small mut">Data is saved in this browser only. Copy it out to back it up or move it, or paste a saved export and import it.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <button type="button" id="cpJson">Copy JSON</button><button type="button" id="cpCsv">Copy CSV report</button><button type="button" id="imp">Import pasted JSON</button>
+      </div>
+      <label for="io" class="small mut">Paste JSON here to import</label>
+      <textarea id="io"></textarea>
+      <div id="ioMsg" class="small mut"></div>
+    </details>
+  </div>
+</section>
+<footer class="band small mut"><div class="wrap">Maintenance Risk Bot · open-source demo · scores are decision support, not guarantees.</div></footer>
+
+<script src="engine.js"></script>
+<script>
+{
+const E = window.PMEngine;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const simNow = () => new Date(Date.now() + (S.live?.t || 0) * 3600e3);
+const todayStr = () => E.fmtDate(simNow());
+const KEY = 'pmrb.v1';
+const SAMPLES = {
+  hospital: [['CH-01 Main chiller','chiller',62000,14,144,1,3.4,'',0],['GEN-01 Emergency generator','generator',96000,24,20,0,'',2,0],['AHU-OR2 Theatre air handler','ahu',41000,24,30,0,1.2,'',1],['UPS-ICU','ups',36000,24,200,0,'',9,1],['P-HW-02 Hot water pump','pump',30000,16,40,2,5.2,'',1],['LIFT-B Bed lift','elevator',20000,12,12,0,'','',0]],
+  datacenter: [['UPS-A1','ups',39000,24,210,1,'',6,1],['GEN-1 Generator','generator',70000,24,25,0,'','',1],['CRAH-03','crac',44000,24,100,0,3.9,'',1],['CH-2 Chiller','chiller',30000,24,30,0,1.8,'',1],['TX-1 Transformer','transformer',150000,24,300,0,'',18,0],['CWP-1 Condenser pump','pump',26000,24,60,0,2.4,'',1]],
+  manufacturing: [['AC-1 Screw compressor','compressor',38500,20,95,1,4.1,'',0],['CV-3 Packing conveyor','conveyor',27000,16,75,2,2.2,5,0],['M-12 Mixer motor','motor',52000,16,150,0,2.6,'',0],['P-07 Coolant pump','pump',12000,16,30,0,1.2,'',1],['TX-MAIN Transformer','transformer',120000,24,200,0,'',4,0],['B-1 Steam boiler','boiler',60000,16,120,0,'','',0]],
+  hotel: [['CH-1 Chiller','chiller',48000,14,110,0,2.9,'',0],['BLR-1 Hot water boiler','boiler',70000,16,60,1,'','',1],['LIFT-1 Guest lift','elevator',38000,16,45,1,'','',1],['LIFT-2 Service lift','elevator',30000,14,20,0,'','',0],['WIC-1 Kitchen walk-in','fridge',45000,24,80,0,'',4,0],['P-2 Booster pump','pump',22000,12,30,0,1.9,'',1]],
+  office: [['CH-A Chiller','chiller',55000,12,100,0,3.1,'',0],['AHU-3 Floor 3','ahu',42000,12,95,1,2.5,'',0],['LIFT-A Lift','elevator',25000,12,25,0,'','',1],['BLR-A Boiler','boiler',40000,10,170,0,'','',1],['GEN-A Generator','generator',50000,24,30,0,'','',0],['P-CW Chilled water pump','pump',18000,12,40,0,1.6,'',1]],
+  food: [['WIC-1 Walk-in cooler','fridge',47000,24,120,1,'',6,0],['WIF-1 Walk-in freezer','fridge',39000,24,60,0,'','',0],['DC-2 Display case','fridge',20000,24,30,0,'','',1],['AHU-K Kitchen extract','ahu',30000,14,100,0,3.0,'',0],['BLR-1 Hot water','boiler',25000,12,90,0,'','',0],['GEN-1 Generator','generator',30000,24,40,0,'','',0]]
+};
+
+let S = Object.assign({ niche: 'hospital', assets: [], selected: null, minTier: 'High', email: '', hz: 90, editing: null }, load() || {});
+S = Object.assign({ live: { t: 0, running: false, speed: 6 }, streams: {}, base: {}, scen: {}, log: [], anom: {} }, S);
+S.live.running = false;
+let pendingDel = null;
+
+function load(){ try { return JSON.parse(localStorage.getItem(KEY)); } catch(e){ return null; } }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} }
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+function sample(){
+  const t = E.parseDate(todayStr());
+  S.assets = SAMPLES[S.niche].map(r => ({ id: uid(), name: r[0], type: r[1], hours: r[2], hpd: r[3], lastPM: E.fmtDate(E.addDays(t, -r[4])), pmInterval: E.ASSET_TYPES[r[1]].pm, failures12m: r[5], vibration: r[6], tempDelta: r[7], redundant: !!r[8] }));
+  S.selected = S.assets[0].id; S.cleared = false;
+  S.live.t = 0; S.scen = defaultScen(); seedStreams();
+  const w = S.assets.find(x => S.scen[x.id] === 'wear'); if (w) S.selected = w.id;
+}
+
+// ---------- live monitoring ----------
+const SCEN = { healthy: 'Healthy', wear: 'Bearing wear', overheat: 'Overheating', intermittent: 'Intermittent fault' };
+let seed = 20261206;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const gauss = () => Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd());
+const has = x => x !== '' && x != null && isFinite(x);
+function defaultScen(){
+  const sc = {}, rot = S.assets.filter(a => E.ASSET_TYPES[a.type].rot), non = S.assets.filter(a => !E.ASSET_TYPES[a.type].rot);
+  S.assets.forEach(a => sc[a.id] = 'healthy');
+  const w = rot.slice().sort((x,y) => (Number(x.vibration)||1.1) - (Number(y.vibration)||1.1))[0]; if (w) sc[w.id] = 'wear';
+  const o = non.filter(a => has(a.tempDelta)).sort((x,y) => y.tempDelta - x.tempDelta)[0] || non[0]; if (o) sc[o.id] = 'overheat';
+  const i = rot.filter(a => a !== w).sort((x,y) => (Number(y.vibration)||0) - (Number(x.vibration)||0))[0]; if (i) sc[i.id] = 'intermittent';
+  return sc;
+}
+function reading(a, t){
+  const b = S.base[a.id], k = Math.max(0, t - (b.k0 || 0)), sc = S.scen[a.id] || 'healthy';
+  let v = b.v + gauss() * 0.06 * Math.max(1, b.v), c = b.c + gauss() * 0.4;
+  if (sc === 'wear'){ v += 2 * (k / 300) ** 2; c += 3 * (k / 300) ** 2; }
+  if (sc === 'overheat'){ c += 10 * (k / 250) ** 2; v += 0.3 * k / 250; }
+  if (sc === 'intermittent' && t > 0 && rnd() < 0.06){ v += 2.5; c += 7; }
+  return { t, v: E.ASSET_TYPES[a.type].rot ? +Math.max(0.1, v).toFixed(2) : null, c: +Math.max(0, c).toFixed(1) };
+}
+function seedStreams(){
+  S.streams = {}; S.log = []; S.anom = {};
+  S.assets.forEach(a => {
+    if (!S.base[a.id]) S.base[a.id] = { v: has(a.vibration) ? Number(a.vibration) : 1.1, c: has(a.tempDelta) ? Number(a.tempDelta) : 1.5, ov: a.vibration, oc: a.tempDelta };
+    if (!S.scen[a.id]) S.scen[a.id] = 'healthy';
+    S.streams[a.id] = []; for (let t = -47; t <= S.live.t; t++) S.streams[a.id].push(reading(a, t));
+  });
+  applyStreams();
+}
+function analyze(a){
+  const st = S.streams[a.id] || [];
+  return { v: E.ASSET_TYPES[a.type].rot ? E.analyzeStream(st.map(p => ({ t: p.t, v: p.v })), 'vibration') : null, c: E.analyzeStream(st.map(p => ({ t: p.t, v: p.c })), 'temp') };
+}
+function applyStreams(){
+  S.assets.forEach(a => {
+    if (!S.streams[a.id]?.length) return;
+    const z = analyze(a);
+    if (z.v) a.vibration = +z.v.smoothed.toFixed(1);
+    if (z.c) a.tempDelta = +Math.max(0, z.c.smoothed).toFixed(1);
+  });
+}
+function clockLabel(){ const d = simNow(); return d.toLocaleDateString(undefined,{day:'numeric',month:'short'}) + ' ' + String(d.getHours()).padStart(2,'0') + ':00'; }
+function logIt(level, text){ S.log.unshift({ at: clockLabel(), level, text }); S.log = S.log.slice(0, 60); }
+function tick(){
+  if (!S.live.running || !S.assets.length) return;
+  const before = new Map(results().map(x => [x.a.id, x.r.tier]));
+  for (let s = 0; s < S.live.speed; s++){
+    S.live.t++;
+    S.assets.forEach(a => {
+      if (!S.base[a.id]) { S.base[a.id] = { v: has(a.vibration) ? Number(a.vibration) : 1.1, c: has(a.tempDelta) ? Number(a.tempDelta) : 1.5, ov: a.vibration, oc: a.tempDelta }; S.streams[a.id] = []; }
+      const st = S.streams[a.id]; st.push(reading(a, S.live.t)); if (st.length > 336) st.shift();
+      a.hours = Math.round(((Number(a.hours) || 0) + (Number(a.hpd) || 0) / 24) * 10) / 10;
+      const z = analyze(a), an = (z.v && z.v.anomalyNow) || (z.c && z.c.anomalyNow);
+      if (an && !S.anom[a.id]) logIt('Medium', `Anomaly on ${a.name}: ${z.v && z.v.anomalyNow ? 'vibration ' + z.v.last + ' mm/s (' + z.v.lastAnomaly.kind + ')' : 'temperature +' + z.c.last + ' °C (' + z.c.lastAnomaly.kind + ')'}`);
+      S.anom[a.id] = an;
+    });
+  }
+  applyStreams();
+  results().forEach(({ a, r }) => {
+    const b = before.get(a.id);
+    if (b && E.TIERS.indexOf(r.tier) > E.TIERS.indexOf(b)) logIt(r.tier, `${a.name} escalated ${b} → ${r.tier}: ${r.overrides.length ? r.overrides.join('; ') : (r.p*100).toFixed(1) + '% failure chance in 90 days'}. ${r.action}.`);
+    else if (b && E.TIERS.indexOf(r.tier) < E.TIERS.indexOf(b)) logIt('Low', `${a.name} eased ${b} → ${r.tier}.`);
+  });
+  render();
+}
+setInterval(tick, 1000);
+
+function outlook(z){
+  const all = [];
+  [['v', 'Vib.'], ['c', 'Temp']].forEach(([k]) => { if (z[k]) z[k].limits.forEach(l => all.push(l)); });
+  const now = all.filter(l => l.etaHours === 0).pop();
+  const next = all.filter(l => l.etaHours > 0).sort((x,y) => x.etaHours - y.etaHours)[0];
+  const fmtH = h => h < 48 ? '~' + h + ' h' : '~' + Math.round(h / 24) + ' d';
+  if (next) return (now ? 'In ' + now.label + '; ' : '') + next.label + ' in ' + fmtH(next.etaHours);
+  if (now) return 'In ' + now.label;
+  const dir = (z.v && z.v.direction !== 'stable') ? z.v.direction : (z.c ? z.c.direction : 'stable');
+  return dir === 'stable' ? 'Stable' : 'Trend ' + dir;
+}
+let liveKey = '';
+function renderLive(){
+  $('clock').innerHTML = `<span class="rec${S.live.running ? ' on' : ''}"></span>${esc(clockLabel())}<small>${S.live.t ? '+' + S.live.t + ' h of monitoring' : 'monitoring start'}</small>`;
+  $('lrun').textContent = S.live.running ? 'Pause live feed' : (S.live.t ? 'Resume live feed' : 'Start live feed');
+  $('lspeed').value = String(S.live.speed);
+  const key = S.assets.map(a => a.id + S.scen[a.id]).join('|') + S.selected;
+  if (key !== liveKey){
+    liveKey = key;
+    $('sensBody').innerHTML = S.assets.map(a => `<tr data-sid="${esc(a.id)}"${a.id === S.selected ? ' class="sel"' : ''}><td><b>${esc(a.name)}</b></td><td><select data-scen="${esc(a.id)}" aria-label="Scenario for ${esc(a.name)}">${Object.entries(SCEN).map(([k,v]) => `<option value="${k}"${S.scen[a.id] === k ? ' selected' : ''}>${v}</option>`).join('')}</select></td><td class="n nw" id="sv-${esc(a.id)}"></td><td class="n nw" id="sc-${esc(a.id)}"></td><td class="small" id="so-${esc(a.id)}"></td></tr>`).join('') || '<tr><td colspan="5" class="mut">No assets.</td></tr>';
+  }
+  const arrow = z => !z ? '' : z.direction === 'rising' ? ' ↑' : z.direction === 'falling' ? ' ↓' : '';
+  S.assets.forEach(a => {
+    const z = analyze(a), sv = document.getElementById('sv-' + a.id); if (!sv) return;
+    sv.textContent = z.v ? z.v.smoothed.toFixed(1) + arrow(z.v) : '—';
+    document.getElementById('sc-' + a.id).textContent = z.c ? '+' + Math.max(0, z.c.smoothed).toFixed(1) + arrow(z.c) : '—';
+    document.getElementById('so-' + a.id).textContent = outlook(z);
+  });
+  $('llog').innerHTML = S.log.length ? S.log.map(l => `<div><time>${esc(l.at)}</time><span><span class="pill ${l.level}" style="margin-right:6px">${l.level === 'Low' ? 'Info' : l.level}</span>${esc(l.text)}</span></div>`).join('') : '<div><time>—</time><span class="mut">Start the live feed. Escalations and anomalies will appear here as they happen.</span></div>';
+  const a = S.assets.find(x => x.id === S.selected);
+  if (!a){ $('lname').textContent = 'Sensor trend'; $('lsum').textContent = ''; $('chV').innerHTML = ''; $('chT').innerHTML = ''; return; }
+  const z = analyze(a), st = S.streams[a.id] || [];
+  $('lname').textContent = a.name + ' · ' + SCEN[S.scen[a.id] || 'healthy'];
+  $('lsum').textContent = [z.v ? `Vibration trend ${z.v.slopePerDay >= 0 ? '+' : ''}${z.v.slopePerDay} mm/s per day (R² ${z.v.r2})` : 'No vibration sensor (non-rotating equipment)', z.c ? `temperature ${z.c.slopePerDay >= 0 ? '+' : ''}${z.c.slopePerDay} °C per day` : ''].filter(Boolean).join(' · ') + '. ' + outlook(z) + '.';
+  chart('chV', st.map(p => ({ t: p.t, v: p.v })), z.v, [[0,1.4,'A','--lo',12],[1.4,2.8,'B','--lo',26],[2.8,4.5,'C','--me',30],[4.5,99,'D','--cr',30]], 'mm/s', 3.4);
+  chart('chT', st.map(p => ({ t: p.t, v: p.c })), z.c, [[0,3,'normal','--lo',14],[3,15,'probable','--me',26],[15,999,'major','--cr',30]], '°C', 6);
+}
+const obs = {};
+function chart(id, raw, z, bands, unit, ymin){
+  const s = $(id);
+  const pts = raw.filter(p => p.v != null).slice(-168);
+  const draw = () => {
+    const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+    if (!pts.length || !z){ s.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="14" fill="var(--mut)">No ${unit === '°C' ? 'temperature' : 'vibration'} sensor on this asset</text>`; return; }
+    const m = { l: 46, r: W < 520 ? 52 : 70, t: 10, b: 24 }, w = W - m.l - m.r, h = H - m.t - m.b;
+    const ew = z.ewma.slice(-pts.length);
+    const ymax = Math.max(ymin, Math.max(...pts.map(p => p.v)) * 1.12);
+    const t0 = pts[0].t, t1 = Math.max(pts[pts.length-1].t, t0 + 1);
+    const x = t => m.l + (t - t0) / (t1 - t0) * w, y = v => m.t + h - Math.min(v, ymax) / ymax * h;
+    let g = bands.map(([a,b,lab,col,pct]) => a >= ymax ? '' : `<rect x="${m.l}" y="${y(Math.min(b,ymax))}" width="${w}" height="${y(a)-y(Math.min(b,ymax))}" fill="color-mix(in srgb,var(${col}) ${pct}%,transparent)"/>` + (y(a)-y(Math.min(b,ymax)) > 16 ? `<text x="${W-m.r+6}" y="${(y(a)+y(Math.min(b,ymax)))/2+4}" font-size="13" fill="var(--mut)">${lab}</text>` : '')).join('');
+    [0, ymax/2, ymax].forEach(v => g += `<text x="${m.l-6}" y="${y(v)+4}" text-anchor="end" font-size="13" fill="var(--mut)">${v.toFixed(1)}</text>`);
+    g += `<text x="${m.l}" y="${H-6}" font-size="13" fill="var(--mut)">${Math.round((t1-t0)/24*10)/10} days ago</text><text x="${W-m.r}" y="${H-6}" text-anchor="end" font-size="13" fill="var(--mut)">now · ${unit}</text>`;
+    if (z.ucl < ymax) g += `<line x1="${m.l}" x2="${W-m.r}" y1="${y(z.ucl)}" y2="${y(z.ucl)}" stroke="var(--ink)" stroke-dasharray="2 4" opacity=".6"/>`;
+    const r = pts.length > 120 ? 1.6 : 2.2;
+    g += pts.map(p => `<circle cx="${x(p.t).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="${r}" fill="var(--mut)" opacity=".7"/>`).join('');
+    g += `<path d="${ew.map((v,i) => (i ? 'L' : 'M') + x(pts[i].t).toFixed(1) + ' ' + y(v).toFixed(1)).join('')}" fill="none" stroke="#7ea0ff" stroke-width="2.5"/>`;
+    const ts = new Set(pts.map(p => p.t));
+    g += z.anomalies.filter(a => ts.has(a.t) && a.kind === 'spike').map(a => { const p = pts.find(q => q.t === a.t); return `<circle cx="${x(p.t)}" cy="${y(p.v)}" r="6" fill="none" stroke="#ff4d5e" stroke-width="2"/>`; }).join('');
+    s.innerHTML = g;
+  };
+  if (obs[id]) obs[id].disconnect();
+  obs[id] = new ResizeObserver(draw); obs[id].observe(s); draw();
+}
+const results = () => S.assets.map(a => ({ a, r: E.assess(a, S.niche, todayStr()) }));
+
+function renderNiche(){
+  $('niche').innerHTML = Object.entries(E.NICHES).map(([k,v]) => `<option value="${k}"${k===S.niche?' selected':''}>${esc(v.name)}</option>`).join('');
+  const crit = E.NICHES[S.niche].crit;
+  const types = Object.keys(E.ASSET_TYPES).sort((x,y)=>(crit[y]||0)-(crit[x]||0));
+  $('f_type').innerHTML = types.map(k => `<option value="${k}">${esc(E.ASSET_TYPES[k].name)}${crit[k]?' · criticality '+crit[k]+'/5':''}</option>`).join('');
+}
+
+function render(){
+  const R = results();
+  const ord = E.TIERS;
+  R.sort((x,y) => y.r.score - x.r.score || y.r.p - x.r.p);
+  const idx = new Map(R.map((x,i)=>[x.a.id,i+1]));
+  // headline
+  const nc = R.filter(x=>x.r.tier==='Critical').length, nh = R.filter(x=>x.r.tier==='High').length;
+  $('headline').textContent = !R.length ? 'Add your first asset to see its risk' : (nc+nh) ? `${nc+nh} of ${R.length} assets need action soon` : `All ${R.length} assets are under control`;
+  // matrix
+  let mx = '';
+  for (let L=5; L>=1; L--){
+    mx += `<div class="ax"><span class="axl">${L===3?'Likelihood ↑':L}</span></div>`;
+    for (let C=1; C<=5; C++){
+      const t = E.tierFor(L*C);
+      const dots = R.filter(x=>x.r.L===L && x.r.C===C).map(x=>`<button type="button" class="dot${x.a.id===S.selected?' sel':''}" data-id="${esc(x.a.id)}" title="${esc(x.a.name)}" aria-label="${esc(x.a.name)}">${idx.get(x.a.id)}</button>`).join('');
+      mx += `<div class="cell" style="background:color-mix(in srgb,var(--${t.slice(0,2).toLowerCase()}) ${28+L*C*1.6}%,var(--bg))">${dots}<span class="sc">${L*C}</span></div>`;
+    }
+  }
+  mx += '<div></div>' + [1,2,3,4,5].map(c=>`<div class="ax">${c}</div>`).join('');
+  $('mx').innerHTML = mx;
+  // kpis
+  const next = R.map(x=>x.r.actionDate).sort()[0];
+  const atRisk = R.reduce((s,x)=>s+x.r.p,0);
+  $('kpis').innerHTML = [
+    ['Assets', R.length],
+    ['Critical · High', `${nc} · ${nh}`],
+    ['Expected failures, 90 days', atRisk.toFixed(2)],
+    ['Next action', next ? fmtShort(next) : '—']
+  ].map(([k,v])=>`<div class="kpi"><span class="small mut">${k}</span><b class="nw">${esc(v)}</b></div>`).join('');
+  // alerts
+  const al = E.alerts(S.assets, S.niche, todayStr(), S.minTier);
+  $('alerts').innerHTML = al.length ? al.slice(0,5).map(a=>`<div class="alert ${a.level}"><strong>${esc(a.title)}</strong>${esc(a.body)}</div>`).join('') + (al.length>5?`<p class="small mut">+ ${al.length-5} more in the email digest</p>`:'') : '<div class="empty">No alerts at this threshold.</div>';
+  $('minTier').value = S.minTier; $('email').value = S.email || '';
+  // register
+  $('register').innerHTML = R.length ? `<div class="scroll"><table class="stack"><thead><tr><th class="n">#</th><th>Asset</th><th>Type</th><th class="n">P(fail) 90 d</th><th class="n">L×C</th><th>Risk</th><th>Act by</th><th></th></tr></thead><tbody>${
+    R.map(({a,r})=>`<tr data-id="${esc(a.id)}"${a.id===S.selected?' class="sel"':''}><td class="n" data-l="#">${idx.get(a.id)}</td><td data-l="Asset"><b>${esc(a.name)}</b>${a.redundant?' <span class="small mut">N+1</span>':''}</td><td data-l="Type">${esc(r.typeName)}</td><td class="n" data-l="P(fail) 90 d">${(r.p*100).toFixed(1)}%</td><td class="n" data-l="L×C">${r.L}×${r.C} = ${r.score}</td><td data-l="Risk"><span class="pill ${r.tier}">${r.tier}</span></td><td data-l="Act by" class="nw">${fmtShort(r.actionDate)}${r.overdue?' <span class="small" style="color:var(--cr)">PM overdue</span>':''}</td><td data-l=""><button type="button" class="rowbtn" data-edit="${esc(a.id)}">Edit</button> <button type="button" class="rowbtn" data-del="${esc(a.id)}" aria-label="Delete ${esc(a.name)}">${pendingDel === a.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')
+  }</tbody></table></div>` : '<div class="empty">No assets yet. Press “Add asset” or “Load sample data”.</div>';
+  renderDetail(); renderCal(); renderLive(); save();
+}
+
+function fmtShort(s){ const d = E.parseDate(s); return d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}); }
+
+function renderDetail(){
+  const a = S.assets.find(x=>x.id===S.selected);
+  if (!a){ $('detail').innerHTML = '<h2>Asset detail</h2><div class="empty">Select an asset in the matrix or register to see why it scored the way it did.</div>'; return; }
+  const r = E.assess(a, S.niche, todayStr());
+  const f = E.forecastEscalation(a, S.niche, todayStr());
+  $('detail').innerHTML = `<h2>${esc(a.name)}</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;margin-bottom:10px">
+      <div><span class="small mut">Chance of failure, next 90 days</span><div class="big">${(r.p*100).toFixed(1)}%</div></div>
+      <div><span class="pill ${r.tier}">${r.tier} · ${r.score}/25</span><div class="small mut">Act by ${fmtShort(r.actionDate)}</div></div>
+    </div>
+    <p style="margin:0 0 10px"><b>Recommended:</b> ${esc(r.action)}.</p>
+    <ul class="drv">
+      <li><span>Age-based wear (Weibull β ${E.ASSET_TYPES[a.type].beta}, η ${E.ASSET_TYPES[a.type].eta.toLocaleString()} h)</span><span class="nw">${(r.pBase*100).toFixed(1)}% base</span></li>
+      ${r.drivers.map(d=>`<li><span>${esc(d.k)} <span class="mut small">${esc(d.v)}</span></span><span class="nw">×${d.mult}</span></li>`).join('')}
+      <li><span>Consequence in ${esc(E.NICHES[S.niche].name.toLowerCase())}${a.redundant?' (−1 for backup unit)':''}</span><span class="nw">${r.C}/5</span></li>
+      ${r.overrides.map(o=>`<li><span>${esc(o)}</span><span>rule</span></li>`).join('')}
+    </ul>
+    <p class="small mut" style="margin:0">${f ? (f.already ? 'Already at '+f.tier+' risk.' : 'If nothing is done, projected to reach '+f.tier+' risk around '+fmtShort(f.date)+'.') : 'Not projected to reach High risk within 2 years at current condition.'}</p>
+    <div class="fig" id="cv"><svg id="cvs" role="img" aria-label="Cumulative failure probability over the next 12 months"></svg></div>
+    <p class="small mut" style="margin:0"><span style="color:var(--hi)">━</span> as is &nbsp; <span style="color:var(--co)">━</span> after maintenance today (overdue reset, readings back to normal)</p>`;
+  drawCurve(a);
+}
+
+let ro;
+function drawCurve(a){
+  const s = $('cvs'); if (!s) return;
+  const pts = E.curve(a, S.niche, todayStr(), 365, 7);
+  const draw = () => {
+    const W = s.clientWidth, H = s.clientHeight; if (!W) return;
+    const m = {l:44,r:14,t:12,b:28}, w = W-m.l-m.r, h = H-m.t-m.b;
+    const ymax = Math.max(0.05, Math.ceil(Math.max(...pts.map(p=>p.asIs))*10)/10);
+    const x = d => m.l + d/365*w, y = p => m.t + h - p/ymax*h;
+    const path = k => pts.map((p,i)=>(i?'L':'M')+x(p.d).toFixed(1)+' '+y(p[k]).toFixed(1)).join('');
+    const ticks = [0, ymax/2, ymax];
+    const months = W < 420 ? [0,180,365] : [0,90,180,270,365];
+    s.innerHTML = ticks.map(t=>`<line x1="${m.l}" x2="${W-m.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${m.l-6}" y="${y(t)+4}" text-anchor="end" font-size="13" fill="var(--mut)">${Math.round(t*100)}%</text>`).join('')
+      + months.map(d=>`<text x="${x(d)}" y="${H-8}" text-anchor="${d===0?'start':d===365?'end':'middle'}" font-size="13" fill="var(--mut)">${d===0?'today':d<365?d+' d':'1 yr'}</text>`).join('')
+      + `<line x1="${x(90)}" x2="${x(90)}" y1="${m.t}" y2="${m.t+h}" stroke="var(--mut)" stroke-dasharray="3 4"/>`
+      + `<path d="${path('afterPM')}" fill="none" stroke="var(--co)" stroke-width="2.5"/><path d="${path('asIs')}" fill="none" stroke="var(--hi)" stroke-width="3"/>`;
+  };
+  if (ro) ro.disconnect();
+  ro = new ResizeObserver(draw); ro.observe(s); draw();
+}
+
+function renderCal(){
+  $('hz').value = String(S.hz);
+  const ev = E.schedule(S.assets, S.niche, todayStr(), Number(S.hz));
+  if (!ev.length){ $('cal').innerHTML = '<div class="empty">Nothing scheduled.</div>'; return; }
+  const by = {};
+  ev.forEach(e => { const k = e.date.slice(0,7); (by[k] = by[k] || []).push(e); });
+  $('cal').innerHTML = Object.entries(by).map(([k,list]) => {
+    const d0 = E.parseDate(k+'-01');
+    return `<div class="mon"><h3>${d0.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h3>${list.map(e=>{ const d = E.parseDate(e.date);
+      return `<div class="ev"><div class="d">${d.getDate()}<small>${d.toLocaleDateString(undefined,{weekday:'short'})}</small></div><div><b>${esc(e.name)}</b> ${e.kind!=='Planned PM'?`<span class="pill ${e.tier}">${esc(e.kind)}</span>`:'<span class="small mut">Planned PM</span>'}<p>${esc(e.action)}</p></div></div>`; }).join('')}</div>`;
+  }).join('');
+}
+
+// ---------- form ----------
+function openForm(a){
+  S.editing = a ? a.id : null;
+  $('formTitle').textContent = a ? 'Edit ' + a.name : 'Add asset';
+  $('f_name').value = a ? a.name : '';
+  $('f_type').value = a ? a.type : $('f_type').options[0].value;
+  syncType(!a);
+  if (a){ $('f_hours').value = a.hours; $('f_hpd').value = a.hpd; $('f_lastPM').value = a.lastPM; $('f_pm').value = a.pmInterval; $('f_fail').value = a.failures12m; $('f_vib').value = a.vibration ?? ''; $('f_temp').value = a.tempDelta ?? ''; $('f_red').checked = !!a.redundant; }
+  else { $('f_hours').value = ''; $('f_lastPM').value = todayStr(); $('f_fail').value = 0; $('f_vib').value = ''; $('f_temp').value = ''; $('f_red').checked = false; }
+  $('f_err').textContent = '';
+}
+function syncType(setDefaults){
+  const t = E.ASSET_TYPES[$('f_type').value];
+  $('vibWrap').style.display = t.rot ? '' : 'none';
+  if (setDefaults){ $('f_hpd').value = t.hpd; $('f_pm').value = t.pm; }
+}
+$('f_type').addEventListener('change', () => syncType(true));
+$('f').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const num = id => $(id).value === '' ? '' : Number($(id).value);
+  const a = { id: S.editing || uid(), name: $('f_name').value.trim(), type: $('f_type').value, hours: num('f_hours'), hpd: num('f_hpd'), lastPM: $('f_lastPM').value, pmInterval: num('f_pm'), failures12m: num('f_fail') || 0, vibration: num('f_vib'), tempDelta: num('f_temp'), redundant: $('f_red').checked };
+  const errs = [];
+  if (!a.name) errs.push('Give the asset a name.');
+  if (a.hours === '' || a.hours < 0) errs.push('Operating hours must be 0 or more.');
+  if (a.hours > 500000) errs.push('Operating hours look too high (max 500,000).');
+  if (a.hpd === '' || a.hpd < 0 || a.hpd > 24) errs.push('Hours per day must be between 0 and 24.');
+  if (!a.lastPM) errs.push('Enter the last maintenance date.'); else if (a.lastPM > todayStr()) errs.push('Last maintenance cannot be in the future.');
+  if (!(a.pmInterval >= 1)) errs.push('PM interval must be at least 1 day.');
+  if (a.vibration !== '' && (a.vibration < 0 || a.vibration > 50)) errs.push('Vibration should be between 0 and 50 mm/s.');
+  if (a.tempDelta !== '' && (a.tempDelta < 0 || a.tempDelta > 200)) errs.push('Temperature rise should be between 0 and 200 °C.');
+  if (errs.length){ $('f_err').textContent = errs.join(' '); return; }
+  const i = S.assets.findIndex(x=>x.id===a.id);
+  if (i >= 0) S.assets[i] = a; else S.assets.push(a);
+  if (S.base[a.id]) S.base[a.id] = Object.assign(S.base[a.id], { v: has(a.vibration) ? a.vibration : S.base[a.id].v, c: has(a.tempDelta) ? a.tempDelta : S.base[a.id].c, k0: S.live.t });
+  S.selected = a.id; S.cleared = false; openForm(null); render();
+});
+$('f_cancel').addEventListener('click', () => openForm(null));
+$('addNew').addEventListener('click', () => { openForm(null); $('f_name').focus(); });
+
+// ---------- interactions ----------
+document.addEventListener('click', e => {
+  if (e.target.closest('select')) return;
+  const t = e.target.closest('[data-edit],[data-del],[data-id],[data-sid]');
+  if (!t) return;
+  if (t.dataset.edit){ const a = S.assets.find(x=>x.id===t.dataset.edit); openForm(a); S.selected = a.id; render(); $('f_name').focus(); return; }
+  if (t.dataset.del){ const id = t.dataset.del;
+    if (pendingDel !== id){ pendingDel = id; render(); return; }
+    pendingDel = null; S.assets = S.assets.filter(x=>x.id!==id); delete S.streams[id]; delete S.base[id]; delete S.scen[id];
+    if (S.selected===id) S.selected = S.assets[0]?.id || null; render(); return; }
+  if (t.dataset.id || t.dataset.sid){ S.selected = t.dataset.id || t.dataset.sid; render(); }
+});
+$('niche').addEventListener('change', e => { S.niche = e.target.value; renderNiche(); openForm(null); render(); });
+$('sample').addEventListener('click', () => { sample(); render(); });
+$('clear').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (b.dataset.confirm !== '1'){ b.dataset.confirm = '1'; b.textContent = 'Confirm clear'; setTimeout(()=>{ b.dataset.confirm=''; b.textContent='Clear all'; }, 4000); return; }
+  S.assets = []; S.selected = null; S.cleared = true; b.dataset.confirm=''; b.textContent='Clear all'; render();
+});
+$('minTier').addEventListener('change', e => { S.minTier = e.target.value; render(); });
+$('email').addEventListener('change', e => { S.email = e.target.value.trim(); save(); });
+$('hz').addEventListener('change', e => { S.hz = Number(e.target.value); renderCal(); save(); });
+
+async function copy(text, msgEl, ok){
+  try { await navigator.clipboard.writeText(text); msgEl.textContent = ok; }
+  catch(err){ $('io').value = text; msgEl.textContent = 'Clipboard blocked here, so the text was placed in the box under “Export / import data”.'; }
+}
+$('copyDigest').addEventListener('click', () => {
+  const al = E.alerts(S.assets, S.niche, todayStr(), S.minTier);
+  const to = S.email || 'maintenance team';
+  const text = `To: ${to}\nSubject: Maintenance risk alerts – ${E.NICHES[S.niche].name} – ${todayStr()}\n\n` + (al.length ? al.map(a=>`[${a.level.toUpperCase()}] ${a.title}\n${a.body}`).join('\n\n') : 'No alerts at the selected threshold.') + '\n\nGenerated by Maintenance Risk Bot (decision support, not a guarantee).';
+  copy(text, $('copyMsg'), 'Alert email copied. Paste it into your mail app' + (S.email ? ' and send to ' + S.email : '') + '.');
+});
+$('cpJson').addEventListener('click', () => copy(JSON.stringify({ niche: S.niche, assets: S.assets }, null, 1), $('ioMsg'), 'JSON copied.'));
+$('cpCsv').addEventListener('click', () => {
+  const rows = [['Asset','Type','Hours','Last PM','P(fail 90d) %','Likelihood','Consequence','Score','Risk','Act by','Action']].concat(results().map(({a,r})=>[a.name,r.typeName,a.hours,a.lastPM,(r.p*100).toFixed(1),r.L,r.C,r.score,r.tier,r.actionDate,r.action]));
+  copy(rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n'), $('ioMsg'), 'CSV copied. Paste into Excel or Google Sheets.');
+});
+$('imp').addEventListener('click', () => {
+  try {
+    const d = JSON.parse($('io').value);
+    if (!Array.isArray(d.assets) || !d.assets.every(a => E.ASSET_TYPES[a.type] && a.name)) throw new Error('bad');
+    if (d.niche && E.NICHES[d.niche]) S.niche = d.niche;
+    S.assets = d.assets.map(a => ({ ...a, id: String(a.id || uid()) })); S.selected = S.assets[0]?.id || null;
+    renderNiche(); render(); $('ioMsg').textContent = 'Imported ' + S.assets.length + ' assets.';
+  } catch(e){ $('ioMsg').textContent = 'That does not look like an export from this app.'; }
+});
+
+// live controls
+$('lrun').addEventListener('click', () => { S.live.running = !S.live.running; if (S.live.running && !S.live.t) logIt('Low', 'Live feed started. Monitoring ' + S.assets.length + ' assets.'); render(); });
+$('lspeed').addEventListener('change', e => { S.live.speed = Number(e.target.value); save(); });
+$('lreset').addEventListener('click', () => {
+  S.live.running = false; S.live.t = 0;
+  S.assets.forEach(a => { const b = S.base[a.id]; if (b){ a.vibration = b.ov; a.tempDelta = b.oc; } });
+  S.base = {}; seedStreams(); render();
+});
+$('sensBody').addEventListener('change', e => {
+  const id = e.target.dataset.scen; if (!id) return;
+  S.scen[id] = e.target.value; const a = S.assets.find(x => x.id === id);
+  if (a && S.base[a.id]) { S.base[a.id].v = has(a.vibration) ? Number(a.vibration) : S.base[a.id].v; S.base[a.id].c = has(a.tempDelta) ? Number(a.tempDelta) : S.base[a.id].c; S.base[a.id].k0 = S.live.t; }
+  logIt('Low', `Scenario for ${a ? a.name : 'asset'} set to ${SCEN[e.target.value]}.`); S.selected = id; render();
+});
+$('csvGo').addEventListener('click', () => {
+  let n = 0, bad = 0;
+  $('csvIn').value.split(/\r?\n/).filter(l => l.trim()).forEach(line => {
+    const [name, v, c] = line.split(',').map(x => x.trim());
+    const a = S.assets.find(x => x.name.toLowerCase() === (name || '').toLowerCase());
+    const vv = v === '' || v == null ? null : Number(v), cc = c === '' || c == null ? null : Number(c);
+    if (!a || (vv !== null && !(vv >= 0 && vv < 50)) || (cc !== null && !(cc >= 0 && cc < 200))) { bad++; return; }
+    const st = S.streams[a.id] = S.streams[a.id] || [];
+    const last = st[st.length - 1] || { t: S.live.t, v: null, c: 0 };
+    st.push({ t: last.t + 1, v: E.ASSET_TYPES[a.type].rot ? (vv ?? last.v) : null, c: cc ?? last.c }); if (st.length > 336) st.shift();
+    S.selected = a.id; n++;
+  });
+  applyStreams(); render();
+  $('csvMsg').textContent = n + ' reading' + (n === 1 ? '' : 's') + ' added' + (bad ? ', ' + bad + ' skipped (unknown asset name or out-of-range value)' : '') + '.';
+});
+
+if (!S.assets.length && !S.cleared) sample();
+else if (S.assets.length && !S.assets.every(a => S.streams[a.id]?.length)) { S.base = {}; seedStreams(); }
+renderNiche(); openForm(null); render();
+}
+</script>
+</body>
+</html>
